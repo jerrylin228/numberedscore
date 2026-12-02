@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>歌詞簡譜對齊編輯器 (Jianpu Lyric Aligner)</title>
+    <title>簡譜編輯器 (Jianpu Lyric Aligner)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- PptxGenJS CDN: 用於產生原生可編輯、無底色框線的 PowerPoint (.pptx) 投影片 -->
@@ -37,6 +37,7 @@
 
         /* 單一字元垂直堆疊欄 (總高約 58px，確保單一螢幕可顯示 8+ 行) */
         .lyric-cell {
+            position: relative;
             display: inline-flex;
             flex-direction: column;
             align-items: center;
@@ -65,6 +66,76 @@
             min-width: calc(var(--lyric-size) * 0.72);
         }
 
+        .lyric-cell.punct-cell {
+            min-width: calc(var(--lyric-size) * 0.55);
+        }
+
+        /* 0. 和弦懸浮列：僅在該行有和弦時動態展開，左對齊向右延伸完全不撐寬下方字距 */
+        .chord-slot {
+            display: none;
+            position: relative;
+            width: 100%;
+            height: calc(17px * var(--row-scale));
+            overflow: visible;
+        }
+
+        .jianpu-line.has-chords .chord-slot {
+            display: block;
+        }
+
+        .chord-label {
+            position: absolute;
+            left: 2px;
+            bottom: 1px;
+            white-space: nowrap;
+            font-family: 'Inter', Arial, sans-serif;
+            font-weight: 700;
+            font-size: calc(var(--lyric-size) * 0.72);
+            line-height: 1;
+            color: #1e3a8a;
+            background-color: rgba(255, 255, 255, 0.92);
+            padding: 1px 3px;
+            border-radius: 3px;
+            cursor: pointer;
+            z-index: 6;
+            transition: background-color 0.1s ease, color 0.1s ease;
+        }
+
+        .chord-label:hover {
+            background-color: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        /* 按住 Ctrl 即時輸入和弦時的動態高亮樣式 */
+        .chord-label.ctrl-editing {
+            background-color: #e0e7ff;
+            color: #3730a3;
+            box-shadow: 0 0 0 1.5px #4f46e5;
+            z-index: 15;
+            padding: 1px 4px;
+        }
+
+        .chord-label.ctrl-editing.is-empty {
+            color: #6366f1;
+            font-weight: 500;
+        }
+
+        .chord-label.ctrl-editing::after {
+            content: '';
+            display: inline-block;
+            width: 1.5px;
+            height: 0.9em;
+            background-color: #4f46e5;
+            margin-left: 2px;
+            vertical-align: -1px;
+            animation: chordCaretBlink 0.9s step-end infinite;
+        }
+
+        @keyframes chordCaretBlink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
         /* 上方簡譜多音子欄群組 */
         .note-subcols-wrap {
             display: flex;
@@ -73,7 +144,7 @@
             gap: 1px;
         }
 
-        /* 單一音符子欄：高八度點(8px) + 數字(20px) + 低八度點(8px) */
+        /* 單一音符子欄：高八度點 + 數字 + 低八度點 */
         .note-subcol {
             display: inline-flex;
             flex-direction: column;
@@ -202,7 +273,7 @@
             <div class="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
                 簡
             </div>
-            <h1 class="text-sm font-bold text-slate-800 whitespace-nowrap tracking-tight">歌詞簡譜對齊編輯器</h1>
+            <h1 class="text-sm font-bold text-slate-800 whitespace-nowrap tracking-tight">簡譜編輯器</h1>
         </div>
 
         <!-- 中間：多歌曲頁籤列 (水平捲動不擠壓右側按鈕) -->
@@ -264,6 +335,10 @@
 
             <!-- 右側顯示與圖片底色設定 -->
             <div class="flex items-center gap-2.5 shrink-0 text-xs text-slate-600">
+                <label class="flex items-center gap-1 cursor-pointer select-none" title="勾選後於簡譜上方顯示和弦（且同步匯出至 PPTX / Word / PNG）">
+                    <input type="checkbox" id="showChordsCheckbox" checked onchange="toggleShowChords()" class="accent-indigo-600 rounded cursor-pointer">
+                    <span class="font-medium text-slate-700">顯示和弦</span>
+                </label>
                 <label class="flex items-center gap-1 cursor-pointer select-none" title="勾選後，複製或下載的 PNG 圖片為透明背景">
                     <input type="checkbox" id="transparentBgCheckbox" checked class="accent-emerald-600 rounded cursor-pointer">
                     <span class="font-medium text-slate-700">透明圖底</span>
@@ -276,7 +351,7 @@
             </div>
         </div>
 
-        <!-- 第二排：高低八度與升降還原記號鎖定 + 全曲半音移調 (-7 ~ +7) -->
+        <!-- 第二排：高低八度與升降還原記號鎖定 + 和弦按鈕 + 全曲半音移調 (-7 ~ +7) -->
         <div class="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar whitespace-nowrap">
             <div class="flex items-center gap-1 shrink-0">
                 <!-- 可保持開啟/關閉的八度切換群組 -->
@@ -296,6 +371,23 @@
                     <button id="accClearBtn" onclick="clearStickyAccidental()" class="px-1.5 h-6 rounded bg-white hover:bg-slate-200 border border-slate-300 text-xs text-slate-600 transition" title="關閉記號鎖定並清除目前音符記號">清除記號</button>
                 </div>
 
+                <div class="h-4 w-px bg-slate-300 mx-0.5"></div>
+
+                <!-- 編輯目前位置和弦按鈕 -->
+                <button id="editChordBtn" onclick="openChordModal()" class="px-2 h-6 rounded bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold transition" title="為目前選取的歌詞標註或修改和弦（快捷鍵：按住 Ctrl 直接輸入，或按 C / Enter 開啟視窗）">
+                    和弦 (C)
+                </button>
+
+                <!-- 本曲獨立和弦快捷鍵群組 (W / E / R / T / Y / U) -->
+                <div class="flex items-center gap-1" role="group" aria-label="本曲和弦快捷鍵">
+                    <div id="chordShortcutBtns" class="flex items-center gap-1">
+                        <!-- 動態渲染 W/E/R/T/Y/U 和弦快捷鍵按鈕 -->
+                    </div>
+                    <button onclick="openChordShortcutsModal()" class="px-1.5 h-6 rounded bg-white hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 border border-slate-300 text-slate-500 text-xs font-medium transition" title="自訂本首歌曲的 W / E / R / T / Y / U 快捷和弦">
+                        ⚙
+                    </button>
+                </div>
+
                 <!-- 即時預設記號狀態指示標籤 -->
                 <span id="stickyModifierPill" class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-200/80 text-slate-600 border border-slate-300/70">
                     預設記號：中音
@@ -305,7 +397,7 @@
             <!-- 全曲半音移調控制群組 (-7 ~ +7 半音) -->
             <div class="flex items-center gap-1 shrink-0" role="group" aria-label="全曲半音移調">
                 <button onclick="transposeSong(-1)" class="px-1.5 h-6 rounded bg-white hover:bg-amber-50 hover:text-amber-700 hover:border-amber-400 border border-slate-300 text-slate-700 text-xs font-bold transition" title="整首歌曲降半音 (-1)">-1</button>
-                <select id="transposeSelect" onchange="handleTransposeSelect(this)" class="h-6 px-1.5 rounded bg-white hover:border-amber-400 border border-slate-300 text-slate-700 text-xs font-semibold cursor-pointer outline-none focus:border-amber-500" title="選擇半音移調格數 (-7 ~ +7)，立即套用至整首歌曲">
+                <select id="transposeSelect" onchange="handleTransposeSelect(this)" class="h-6 px-1.5 rounded bg-white hover:border-amber-400 border border-slate-300 text-slate-700 text-xs font-semibold cursor-pointer outline-none focus:border-amber-500" title="選擇半音移調格數 (-7 ~ +7)，立即套用至整首歌曲（簡譜與和弦同步移調）">
                     <option value="0" selected>全曲移調 (±7)</option>
                     <option value="7">+7 (完全五度)</option>
                     <option value="6">+6 (增四度)</option>
@@ -341,7 +433,7 @@
         </div>
         <div class="flex items-center gap-3 shrink-0">
             <span class="hidden lg:inline text-slate-400">
-                快捷鍵：音符 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">1-7/0/-</kbd> ・ 八度鎖定 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">Q/A/Z</kbd> ・ 記號鎖定 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">S/F/N</kbd> ・ 復原 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">Ctrl+Z/Y</kbd>
+                快捷鍵：音符 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">1-7/0/-</kbd> ・ 和弦 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">W/E/R/T/Y/U</kbd> / <kbd class="px-1 bg-slate-100 border rounded text-slate-600">按住Ctrl</kbd> / <kbd class="px-1 bg-slate-100 border rounded text-slate-600">C</kbd> ・ 八度 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">Q/A/Z</kbd> ・ 記號 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">S/F/N</kbd> ・ 復原 <kbd class="px-1 bg-slate-100 border rounded text-slate-600">Ctrl+Z/Y</kbd>
             </span>
             <button id="autoMoveIndicator" class="cursor-pointer hover:text-blue-600 select-none font-medium text-slate-600" onclick="toggleAutoAdvance()">
                 ☑ 自動跳下一字
@@ -359,10 +451,12 @@
                 </button>
             </div>
             <div class="p-4 space-y-2.5">
-                <p class="text-xs text-slate-500">
-                    請貼上或編輯此頁的歌詞（每行代表一列簡譜）。空白會自動保留為間隔，標點符號在自動跳字時會智慧略過。
+                <p class="text-xs text-slate-500 leading-relaxed">
+                    請貼上或編輯此頁的歌詞（每行代表一列簡譜）。<br>
+                    ・<strong>中文歌詞</strong>：每字對應一個音高；空白保留為間隔，標點符號自動略過。<br>
+                    ・<strong>英語歌詞</strong>：預設以空格劃分的<strong>單字</strong>對應一個音高；若單字需對應多個音高，請以 <kbd class="px-1 bg-slate-100 border rounded text-slate-700 font-mono">-</kbd> 劃分音節（例如：<code class="text-blue-700 font-mono">Jin-gle bells, jin-gle bells</code>）。
                 </p>
-                <textarea id="modalLyricsTextarea" rows="9" class="w-full p-3 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none leading-relaxed font-sans" placeholder="請貼上這一段的歌詞，例如：&#10;故事的小黃花 從出生那年就飄著&#10;童年的盪鞦韆 隨記憶一直晃到現在"></textarea>
+                <textarea id="modalLyricsTextarea" rows="9" class="w-full p-3 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none leading-relaxed font-sans" placeholder="請貼上這一段的歌詞，例如：&#10;故事的小黃花 從出生那年就飄著&#10;Jin-gle bells, jin-gle bells, jin-gle all the way"></textarea>
             </div>
             <div class="px-4 py-3 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-end gap-2">
                 <button onclick="closeLyricsModal()" class="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200 rounded-lg transition">取消</button>
@@ -400,6 +494,84 @@
         </div>
     </div>
 
+    <!-- ==================== 6.6 快速和弦標註對話框 Modal ==================== -->
+    <div id="chordModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden p-4 space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="font-bold text-slate-800 text-sm" id="chordModalTitle">標註和弦</h3>
+                <button onclick="closeChordModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition" aria-label="關閉">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="space-y-2">
+                <input type="text" id="chordModalInput" class="w-full px-3 py-2 text-sm font-mono font-bold text-slate-800 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" placeholder="例如：C、Am、Dm7/A、Gsus4、Bdim/F">
+                <div class="flex flex-wrap items-center gap-1">
+                    <span class="text-[11px] text-slate-400 mr-0.5">常用字尾：</span>
+                    <button type="button" onclick="appendChordSnippet('m')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">m</button>
+                    <button type="button" onclick="appendChordSnippet('7')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">7</button>
+                    <button type="button" onclick="appendChordSnippet('maj7')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">maj7</button>
+                    <button type="button" onclick="appendChordSnippet('m7')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">m7</button>
+                    <button type="button" onclick="appendChordSnippet('sus4')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">sus4</button>
+                    <button type="button" onclick="appendChordSnippet('add9')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">add9</button>
+                    <button type="button" onclick="appendChordSnippet('dim')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">dim</button>
+                    <button type="button" onclick="appendChordSnippet('/')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">/</button>
+                    <button type="button" onclick="appendChordSnippet('#')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">#</button>
+                    <button type="button" onclick="appendChordSnippet('b')" class="px-1.5 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 rounded border border-slate-200 transition">b</button>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed">
+                    和弦會左對齊此字並向右懸浮延伸，完全不會撐寬下方歌詞，且支援隨「全曲移調」自動轉調。
+                </p>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+                <button type="button" onclick="saveChordModal('')" class="px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg transition">清除和弦</button>
+    <!-- ==================== 6.7 本曲獨立和弦快捷鍵設定 Modal (W / E / R / T / Y / U) ==================== -->
+    <div id="chordShortcutsModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden p-4 space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="font-bold text-slate-800 text-sm" id="chordShortcutsModalTitle">設定本曲和弦快捷鍵</h3>
+                <button onclick="closeChordShortcutsModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition" aria-label="關閉">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+                每首歌曲皆可獨立設定 <strong class="text-slate-700">W、E、R、T、Y、U</strong> 六個快捷鍵對應的和弦。編輯時選取歌詞後直接按下對應按鍵即可快速標註。
+            </p>
+            <div class="grid grid-cols-2 gap-2.5">
+                <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+                    <span class="w-6 h-6 rounded-md bg-indigo-600 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">W</span>
+                    <input type="text" id="shortcutInputW" class="w-full bg-transparent text-sm font-mono font-bold text-slate-800 outline-none" placeholder="C">
+                </label>
+                <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+                    <span class="w-6 h-6 rounded-md bg-indigo-600 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">E</span>
+                    <input type="text" id="shortcutInputE" class="w-full bg-transparent text-sm font-mono font-bold text-slate-800 outline-none" placeholder="Dm">
+                </label>
+                <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+                    <span class="w-6 h-6 rounded-md bg-indigo-600 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">R</span>
+                    <input type="text" id="shortcutInputR" class="w-full bg-transparent text-sm font-mono font-bold text-slate-800 outline-none" placeholder="Em">
+                </label>
+                <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+                    <span class="w-6 h-6 rounded-md bg-indigo-600 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">T</span>
+                    <input type="text" id="shortcutInputT" class="w-full bg-transparent text-sm font-mono font-bold text-slate-800 outline-none" placeholder="F">
+                </label>
+                <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+                    <span class="w-6 h-6 rounded-md bg-indigo-600 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">Y</span>
+                    <input type="text" id="shortcutInputY" class="w-full bg-transparent text-sm font-mono font-bold text-slate-800 outline-none" placeholder="G">
+                </label>
+                <label class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+                    <span class="w-6 h-6 rounded-md bg-indigo-600 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">U</span>
+                    <input type="text" id="shortcutInputU" class="w-full bg-transparent text-sm font-mono font-bold text-slate-800 outline-none" placeholder="Am">
+                </label>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+                <button type="button" onclick="resetChordShortcutsModalInputs()" class="px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 rounded-lg transition">恢復預設 (C/Dm/Em/F/G/Am)</button>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closeChordShortcutsModal()" class="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition">取消</button>
+                    <button type="button" onclick="saveChordShortcutsModal()" class="px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-2xs transition">儲存設定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================== 7. 浮動提示訊息容器 ==================== -->
     <div id="toastContainer" class="fixed bottom-9 right-4 z-50 flex flex-col gap-1.5 max-w-md pointer-events-none"></div>
 
@@ -409,6 +581,7 @@
     <script>
         // =========================================================================
         // 核心狀態與預載 8 行完整範例資料《晴天 (範例)》
+        // 沿用原 STORAGE_KEY 確保使用者已儲存的歌曲資料完整保留
         // =========================================================================
         const STORAGE_KEY = 'jianpu_lyric_aligner_v5';
         const MAX_HISTORY = 60;
@@ -430,27 +603,41 @@
         // 全曲半音移調黑鍵記號偏好 (true: 優先顯示 ♯，false: 優先顯示 ♭)
         let transposePreferSharp = true;
 
+        // 是否顯示簡譜上方和弦列
+        let showChords = true;
+
+        // 按住 Ctrl 即時輸入和弦模式狀態
+        let ctrlChordMode = false;
+        let ctrlChordBuffer = '';
+        let ctrlChordDirty = false;
+        let ctrlChordOriginPos = null;
+
         // 上一步 / 下一步歷史堆疊
         let undoStack = [];
         let redoStack = [];
 
-        const PUNCTUATION_REGEX = /^[，。、！？；：「」『』（）(),.!?;:~—…]+$/;
+        // 每首歌曲獨立和弦快捷鍵預設值 (W / E / R / T / Y / U)
+        const CHORD_SHORTCUT_KEYS = ['W', 'E', 'R', 'T', 'Y', 'U'];
+        const DEFAULT_CHORD_SHORTCUTS = { W: 'C', E: 'Dm', R: 'Em', T: 'F', Y: 'G', U: 'Am' };
+
+        const PUNCTUATION_REGEX = /^[，。、！？；：「」『』（）(),.!?;:~—…"'“”‘’]+$/;
+        const HALFWIDTH_PUNCT_REGEX = /^[,.'!?;:()~"]+$/;
 
         /**
          * 輔助函式：將精簡譜面定義陣列轉為標準 Token 物件列
-         * 格式：[歌詞字元, [[音高, 八度, 升降記號], ...]]
+         * 格式：[歌詞字元, [[音高, 八度, 升降記號], ...], 可選和弦]
          */
         function buildTokensFromCompactSpec(specList) {
-            return specList.map(([char, noteSpecs]) => {
+            return specList.map(([char, noteSpecs, chord = '']) => {
                 if (char === ' ' && (!noteSpecs || noteSpecs.length === 0)) {
-                    return { lyric: ' ', isSpace: true, notes: [] };
+                    return { lyric: ' ', isSpace: true, notes: [], chord: chord || '' };
                 }
                 const notes = (noteSpecs || []).map(([pitch, octave = 0, accidental = '']) => ({
                     pitch: String(pitch),
                     octave,
                     accidental
                 }));
-                return { lyric: char, isSpace: false, notes };
+                return { lyric: char, isSpace: false, notes, chord: chord || '' };
             });
         }
 
@@ -462,16 +649,16 @@
             const page1Lines = [
                 // 第 1 行：故事的小黃花 從出生那年就飄著
                 buildTokensFromCompactSpec([
-                    ['故', [['2', 1]]], ['事', [['2', 1]]], ['的', [['5', 0]]], ['小', [['5', 0]]], ['黃', [['6', 0]]], ['花', [['7', 0]]],
+                    ['故', [['2', 1]], 'Em7'], ['事', [['2', 1]]], ['的', [['5', 0]]], ['小', [['5', 0]]], ['黃', [['6', 0]]], ['花', [['7', 0]]],
                     [' ', []],
-                    ['從', [['2', 1]]], ['出', [['2', 1]]], ['生', [['5', 0]]], ['那', [['5', 0]]], ['年', [['6', 0]]], ['就', [['7', 0]]],
+                    ['從', [['2', 1]], 'Cadd9'], ['出', [['2', 1]]], ['生', [['5', 0]]], ['那', [['5', 0]]], ['年', [['6', 0]]], ['就', [['7', 0]]],
                     ['飄', [['6', 0], ['5', 0]]], ['著', [['2', 0]]]
                 ]),
                 // 第 2 行：童年的盪鞦韆 隨記憶一直晃到現在
                 buildTokensFromCompactSpec([
-                    ['童', [['2', 1]]], ['年', [['2', 1]]], ['的', [['5', 0]]], ['盪', [['5', 0]]], ['鞦', [['6', 0]]], ['韆', [['7', 0]]],
+                    ['童', [['2', 1]], 'G'], ['年', [['2', 1]]], ['的', [['5', 0]]], ['盪', [['5', 0]]], ['鞦', [['6', 0]]], ['韆', [['7', 0]]],
                     [' ', []],
-                    ['隨', [['7', 0]]], ['記', [['7', 0]]], ['憶', [['7', 0]]], ['一', [['1', 1]]], ['直', [['7', 0]]], ['晃', [['6', 0]]],
+                    ['隨', [['7', 0]], 'D/F#'], ['記', [['7', 0]]], ['憶', [['7', 0]]], ['一', [['1', 1]]], ['直', [['7', 0]]], ['晃', [['6', 0]]],
                     ['到', [['1', 1]]], ['現', [['7', 0], ['6', 0]]], ['在', [['5', 0]]]
                 ]),
                 // 第 3 行：吹著前奏望著天空 我想起花瓣試著掉落
@@ -539,6 +726,7 @@
             return {
                 id: 'song_sample_sunny_v5',
                 title: '晴天 (範例)',
+                chordShortcuts: { ...DEFAULT_CHORD_SHORTCUTS },
                 pages: [
                     { id: 'page_sample_1', title: '主歌 A', lines: page1Lines },
                     { id: 'page_sample_2', title: '副歌', lines: page2Lines }
@@ -655,6 +843,7 @@
         function renderAll() {
             saveState();
             renderSongTabs();
+            renderChordShortcutButtons();
             renderPagesWorkspace();
             updateSelectionStatus();
         }
@@ -709,6 +898,7 @@
             const newSong = {
                 id: 'song_' + Date.now(),
                 title: `新歌曲 ${newIdx}`,
+                chordShortcuts: { ...DEFAULT_CHORD_SHORTCUTS },
                 pages: [
                     {
                         id: 'page_' + Date.now(),
@@ -780,6 +970,12 @@
         // =========================================================================
         // 3. 多頁面分段渲染與頁面增刪移動操作
         // =========================================================================
+        function toggleShowChords() {
+            const cb = document.getElementById('showChordsCheckbox');
+            showChords = cb ? cb.checked : !showChords;
+            renderPagesWorkspace();
+        }
+
         function renderPagesWorkspace() {
             const workspace = document.getElementById('pagesWorkspace');
             if (!workspace) return;
@@ -794,6 +990,8 @@
             song.pages.forEach((page, pIdx) => {
                 let linesHtml = '';
                 page.lines.forEach((line, lIdx) => {
+                    const isCtrlLine = ctrlChordMode && selectedPos.pageIdx === pIdx && selectedPos.lineIdx === lIdx;
+                    const lineHasChord = (showChords && line.some(t => t.chord && t.chord.trim())) || isCtrlLine;
                     let tokensHtml = '';
                     line.forEach((tok, tIdx) => {
                         const isCellActive = (
@@ -802,12 +1000,23 @@
                             selectedPos.tokenIdx === tIdx
                         );
                         const notes = tok.notes || [];
+                        const chordText = (tok.chord || '').trim();
                         const isPureSpace = tok.isSpace && notes.length === 0;
+                        const isHalfPunct = !isPureSpace && notes.length === 0 && HALFWIDTH_PUNCT_REGEX.test(tok.lyric);
                         const cellClasses = [
                             'lyric-cell',
                             isPureSpace ? 'space-cell' : '',
+                            isHalfPunct ? 'punct-cell' : '',
                             isCellActive ? 'active' : ''
                         ].filter(Boolean).join(' ');
+
+                        let chordLabelHtml = '';
+                        if (ctrlChordMode && isCellActive) {
+                            const hasBuf = ctrlChordBuffer.length > 0;
+                            chordLabelHtml = `<span class="chord-label ctrl-editing${hasBuf ? '' : ' is-empty'}">${hasBuf ? escapeHtml(ctrlChordBuffer) : '和弦...'}</span>`;
+                        } else if (chordText) {
+                            chordLabelHtml = `<span class="chord-label" onclick="event.stopPropagation(); selectToken(${pIdx}, ${lIdx}, ${tIdx}, 0); openChordModal();" title="點擊編輯和弦「${escapeHtml(chordText)}」">${escapeHtml(chordText)}</span>`;
+                        }
 
                         let subcolsHtml = '';
                         if (notes.length === 0) {
@@ -840,16 +1049,17 @@
 
                         tokensHtml += `
                             <div id="cell_${pIdx}_${lIdx}_${tIdx}" onclick="selectToken(${pIdx}, ${lIdx}, ${tIdx}, 0)" class="${cellClasses}">
+                                <div class="chord-slot">${chordLabelHtml}</div>
                                 ${subcolsHtml}
                                 <div class="lyric-row">${escapeHtml(tok.lyric)}</div>
                             </div>
                         `;
                     });
-                    linesHtml += `<div class="jianpu-line">${tokensHtml}</div>`;
+                    linesHtml += `<div class="jianpu-line${lineHasChord ? ' has-chords' : ''}">${tokensHtml}</div>`;
                 });
 
                 html += `
-                    <section class="w-full max-w-6xl bg-white rounded-xl border border-slate-200 shadow-2xs px-3.5 py-2.5 flex flex-col gap-1.5">
+                    <section class="w-full max-w-6xl bg-white rounded-xl border border-slate-200 shadow-2xs px-3.5 py-2.5 flex flex-col gap-1.5 shrink-0">
                         <!-- 頁面卡片標頭 -->
                         <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
                             <div class="flex items-center gap-2">
@@ -893,7 +1103,7 @@
                         </div>
 
                         <!-- 簡譜與歌詞對齊畫布 -->
-                        <div class="overflow-x-auto py-0.5">
+                        <div class="overflow-x-auto py-0.5 pr-6">
                             ${linesHtml}
                         </div>
                     </section>
@@ -901,7 +1111,7 @@
             });
 
             html += `
-                <button onclick="addPage()" class="w-full max-w-6xl py-2.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-400 bg-white/60 hover:bg-blue-50/60 text-slate-600 hover:text-blue-700 text-xs font-bold transition flex items-center justify-center gap-1.5">
+                <button onclick="addPage()" class="w-full max-w-6xl py-2.5 rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-400 bg-white/60 hover:bg-blue-50/60 text-slate-600 hover:text-blue-700 text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0">
                     <span>+ 向下新增頁面（新增下一段歌詞）</span>
                 </button>
             `;
@@ -985,7 +1195,7 @@
             if (!song || !song.pages[pIdx]) return;
             openConfirmModal(
                 '清空本頁簡譜',
-                `確定要清除「P.${pIdx + 1}」的所有簡譜數字與記號（保留歌詞）嗎？`,
+                `確定要清除「P.${pIdx + 1}」的所有簡譜數字與記號（保留歌詞與和弦）嗎？`,
                 () => {
                     pushUndoSnapshot();
                     song.pages[pIdx].lines.forEach(line => {
@@ -999,8 +1209,27 @@
         }
 
         // =========================================================================
-        // 4. 貼上/編輯本頁歌詞 Modal 與智慧保留簡譜對齊
+        // 4. 貼上/編輯本頁歌詞 Modal 與智慧保留簡譜及和弦
         // =========================================================================
+        /**
+         * 將單行文字解析為歌詞 Token 陣列：
+         * - 英語／拉丁字母單字（含內部縮寫撇號如 don't、I'm）以空格切分，每單字預設為 1 個 Token
+         * - 若以連字號 '-' 劃分音節（如 Jin-gle），則拆為獨立音節 Token（'Jin-'、'gle'），保留 '-' 以便還原原文字
+         * - 中文／日韓等其他字元維持逐字切分；空白與標點獨立保留
+         */
+        function tokenizeLyricLine(lineStr) {
+            const matches = String(lineStr || '').match(/[A-Za-zÀ-ÖØ-öø-ÿ0-9]+(?:['’][A-Za-zÀ-ÖØ-öø-ÿ0-9]+)*-?|./gu);
+            if (!matches || matches.length === 0) {
+                return [{ lyric: ' ', isSpace: true, notes: [], chord: '' }];
+            }
+            return matches.map(seg => ({
+                lyric: seg,
+                isSpace: /^\s+$/.test(seg),
+                notes: [],
+                chord: ''
+            }));
+        }
+
         function parseTextToLines(rawText) {
             const rawLines = String(rawText || '')
                 .replace(/\r\n/g, '\n')
@@ -1008,20 +1237,10 @@
                 .filter((line, idx, arr) => line.trim().length > 0 || arr.length === 1);
 
             if (rawLines.length === 0) {
-                return [[{ lyric: ' ', isSpace: true, notes: [] }]];
+                return [[{ lyric: ' ', isSpace: true, notes: [], chord: '' }]];
             }
 
-            return rawLines.map(lineStr => {
-                const chars = Array.from(lineStr);
-                if (chars.length === 0) {
-                    return [{ lyric: ' ', isSpace: true, notes: [] }];
-                }
-                return chars.map(ch => ({
-                    lyric: ch,
-                    isSpace: /\s/.test(ch),
-                    notes: []
-                }));
-            });
+            return rawLines.map(lineStr => tokenizeLyricLine(lineStr));
         }
 
         function openLyricsModal(pIdx) {
@@ -1064,14 +1283,18 @@
             if (preserveExistingNotes) {
                 newLines.forEach((newLine, lIdx) => {
                     if (!oldLines[lIdx]) return;
-                    const oldNonSpaceNotes = oldLines[lIdx]
-                        .filter(t => !t.isSpace || (t.notes && t.notes.length > 0))
-                        .map(t => JSON.parse(JSON.stringify(t.notes || [])));
+                    const oldNonSpaceData = oldLines[lIdx]
+                        .filter(t => !t.isSpace || (t.notes && t.notes.length > 0) || (t.chord && t.chord.trim()))
+                        .map(t => ({
+                            notes: JSON.parse(JSON.stringify(t.notes || [])),
+                            chord: t.chord || ''
+                        }));
 
                     let ptr = 0;
                     newLine.forEach(tok => {
-                        if (!tok.isSpace && ptr < oldNonSpaceNotes.length) {
-                            tok.notes = oldNonSpaceNotes[ptr];
+                        if (!tok.isSpace && ptr < oldNonSpaceData.length) {
+                            tok.notes = oldNonSpaceData[ptr].notes;
+                            tok.chord = oldNonSpaceData[ptr].chord;
                             ptr++;
                         }
                     });
@@ -1082,7 +1305,215 @@
             selectedPos = { pageIdx: editingModalPageIdx, lineIdx: 0, tokenIdx: 0, noteIdx: 0 };
             closeLyricsModal();
             renderAll();
-            showToast(preserveExistingNotes ? '✅ 已更新歌詞並智慧保留原簡譜' : '✅ 已套用全新歌詞');
+            showToast(preserveExistingNotes ? '✅ 已更新歌詞並智慧保留原簡譜與和弦' : '✅ 已套用全新歌詞');
+        }
+
+        // =========================================================================
+        // 4.5 快速和弦標註 Modal 控制
+        // =========================================================================
+        function openChordModal() {
+            const tok = getCurrentToken();
+            if (!tok) return;
+            const lyricLabel = tok.isSpace ? '空白間隔' : `「${tok.lyric}」`;
+            document.getElementById('chordModalTitle').textContent = `標註和弦 — P.${selectedPos.pageIdx + 1} 第 ${selectedPos.lineIdx + 1} 行 ${lyricLabel}`;
+            const input = document.getElementById('chordModalInput');
+            input.value = (tok.chord || '').trim();
+
+            input.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    saveChordModal();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeChordModal();
+                }
+            };
+
+            const modal = document.getElementById('chordModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => {
+                input.focus();
+                input.select();
+            }, 25);
+        }
+
+        function closeChordModal() {
+            const modal = document.getElementById('chordModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function appendChordSnippet(snippet) {
+            const input = document.getElementById('chordModalInput');
+            if (!input) return;
+            const start = input.selectionStart ?? input.value.length;
+            const end = input.selectionEnd ?? input.value.length;
+            const val = input.value;
+            input.value = val.slice(0, start) + snippet + val.slice(end);
+            const nextCaret = start + snippet.length;
+            input.focus();
+            input.setSelectionRange(nextCaret, nextCaret);
+        }
+
+        function saveChordModal(explicitVal = null) {
+            const tok = getCurrentToken();
+            if (!tok) return;
+            const input = document.getElementById('chordModalInput');
+            const newChord = (explicitVal !== null ? explicitVal : input.value).trim();
+
+            if ((tok.chord || '') !== newChord) {
+                pushUndoSnapshot();
+                tok.chord = newChord;
+                if (newChord && !showChords) {
+                    showChords = true;
+                    const cb = document.getElementById('showChordsCheckbox');
+                    if (cb) cb.checked = true;
+                }
+            }
+            closeChordModal();
+            renderAll();
+            showToast(newChord ? `🎸 已標註和弦「${newChord}」` : '🧹 已清除此處和弦', 1600);
+        }
+
+        // =========================================================================
+        // 4.6 每首歌曲獨立和弦快捷鍵資料庫 (W / E / R / T)
+        // =========================================================================
+        function getSongChordShortcuts(song) {
+            if (!song) return { ...DEFAULT_CHORD_SHORTCUTS };
+            if (!song.chordShortcuts || typeof song.chordShortcuts !== 'object') {
+                song.chordShortcuts = { ...DEFAULT_CHORD_SHORTCUTS };
+            }
+            CHORD_SHORTCUT_KEYS.forEach((k) => {
+                if (typeof song.chordShortcuts[k] !== 'string') {
+                    song.chordShortcuts[k] = DEFAULT_CHORD_SHORTCUTS[k];
+                }
+            });
+            return song.chordShortcuts;
+        }
+
+        function renderChordShortcutButtons() {
+            const container = document.getElementById('chordShortcutBtns');
+            if (!container) return;
+            const song = getActiveSong();
+            const shortcuts = getSongChordShortcuts(song);
+
+            container.innerHTML = CHORD_SHORTCUT_KEYS.map((k) => {
+                const chordVal = (shortcuts[k] || '').trim();
+                const displayChord = chordVal || '未設';
+                return `
+                    <button type="button"
+                        onclick="applyChordShortcut('${k}')"
+                        oncontextmenu="event.preventDefault(); openChordShortcutsModal('${k}');"
+                        class="px-1.5 h-6 rounded bg-white hover:bg-indigo-50 hover:border-indigo-400 border border-slate-300 text-xs transition inline-flex items-center gap-0.5"
+                        title="按 ${k} 鍵快速標註和弦「${escapeHtml(displayChord)}」（右鍵或點 ⚙ 可自訂本曲快捷鍵）">
+                        <span class="font-mono font-bold text-indigo-600 text-[10px]">${k}:</span>
+                        <span class="font-mono font-bold ${chordVal ? 'text-slate-700' : 'text-slate-400'}">${escapeHtml(displayChord)}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function applyChordShortcut(key) {
+            const upperKey = String(key || '').toUpperCase();
+            if (!CHORD_SHORTCUT_KEYS.includes(upperKey)) return;
+            const song = getActiveSong();
+            const shortcuts = getSongChordShortcuts(song);
+            const chordVal = (shortcuts[upperKey] || '').trim();
+
+            if (!chordVal) {
+                showToast(`⚠️ 快捷鍵 [${upperKey}] 尚未設定和弦，請點擊 ⚙ 自訂`, 2000);
+                openChordShortcutsModal(upperKey);
+                return;
+            }
+
+            const tok = getCurrentToken();
+            if (!tok) return;
+
+            if ((tok.chord || '') !== chordVal) {
+                pushUndoSnapshot();
+                tok.chord = chordVal;
+                if (!showChords) {
+                    showChords = true;
+                    const cb = document.getElementById('showChordsCheckbox');
+                    if (cb) cb.checked = true;
+                }
+                renderAll();
+            }
+            showToast(`🎸 [${upperKey}] 已標註和弦「${chordVal}」`, 1400);
+        }
+
+        function openChordShortcutsModal(focusKey = 'W') {
+            const song = getActiveSong();
+            if (!song) return;
+            const shortcuts = getSongChordShortcuts(song);
+
+            document.getElementById('chordShortcutsModalTitle').textContent = `設定和弦快捷鍵 — ${song.title}`;
+            CHORD_SHORTCUT_KEYS.forEach((k) => {
+                const input = document.getElementById(`shortcutInput${k}`);
+                if (input) {
+                    input.value = shortcuts[k] || '';
+                    input.onkeydown = (e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            saveChordShortcutsModal();
+                        } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            closeChordShortcutsModal();
+                        }
+                    };
+                }
+            });
+
+            const modal = document.getElementById('chordShortcutsModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const targetInput = document.getElementById(`shortcutInput${focusKey}`) || document.getElementById('shortcutInputW');
+            if (targetInput) {
+                setTimeout(() => {
+                    targetInput.focus();
+                    targetInput.select();
+                }, 25);
+            }
+        }
+
+        function closeChordShortcutsModal() {
+            const modal = document.getElementById('chordShortcutsModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function resetChordShortcutsModalInputs() {
+            CHORD_SHORTCUT_KEYS.forEach((k) => {
+                const input = document.getElementById(`shortcutInput${k}`);
+                if (input) input.value = DEFAULT_CHORD_SHORTCUTS[k];
+            });
+        }
+
+        function saveChordShortcutsModal() {
+            const song = getActiveSong();
+            if (!song) return;
+            const prevShortcuts = getSongChordShortcuts(song);
+            const nextShortcuts = {};
+            let changed = false;
+
+            CHORD_SHORTCUT_KEYS.forEach((k) => {
+                const input = document.getElementById(`shortcutInput${k}`);
+                const val = input ? input.value.trim() : '';
+                nextShortcuts[k] = val;
+                if (val !== (prevShortcuts[k] || '')) {
+                    changed = true;
+                }
+            });
+
+            if (changed) {
+                pushUndoSnapshot();
+                song.chordShortcuts = nextShortcuts;
+                renderAll();
+                showToast(`✅ 已儲存「${song.title}」的 W/E/R/T/Y/U 和弦快捷鍵`, 2000);
+            }
+            closeChordShortcutsModal();
         }
 
         // =========================================================================
@@ -1127,6 +1558,21 @@
             const tok = getCurrentToken();
             if (!tok) return;
 
+            const editChordBtn = document.getElementById('editChordBtn');
+            if (editChordBtn) {
+                const c = (tok.chord || '').trim();
+                editChordBtn.textContent = c ? `和弦：${c}` : '和弦 (C)';
+            }
+
+            if (ctrlChordMode) {
+                const previewText = ctrlChordBuffer ? escapeHtml(ctrlChordBuffer) : '（請直接輸入和弦，例如 C、Am、Dm7/A）';
+                statusEl.innerHTML = `
+                    <span class="inline-block w-2 h-2 rounded-full bg-indigo-600 animate-pulse shrink-0"></span>
+                    <span class="text-indigo-700 font-semibold">🎸 和弦編輯模式（按住 Ctrl 直接輸入，放開自動套用，← → 可換字）：<span class="font-mono">${previewText}</span></span>
+                `;
+                return;
+            }
+
             const lyricDisplay = tok.isSpace ? '（空白間隔）' : `「${escapeHtml(tok.lyric)}」`;
             const noteSummary = (tok.notes && tok.notes.length > 0)
                 ? tok.notes.map(n => {
@@ -1134,15 +1580,18 @@
                     return `${n.accidental || ''}${n.pitch}${octMark}`;
                 }).join(' ')
                 : '尚未標註簡譜';
+            const chordPart = (tok.chord && tok.chord.trim())
+                ? ` ・ 和弦：<strong class="text-indigo-700">${escapeHtml(tok.chord.trim())}</strong>`
+                : '';
 
             statusEl.innerHTML = `
                 <span class="inline-block w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
-                <span>目前位置：P.${selectedPos.pageIdx + 1} 第 ${selectedPos.lineIdx + 1} 行 第 ${selectedPos.tokenIdx + 1} 字 ${lyricDisplay} ・ 簡譜：<strong class="text-slate-700">${escapeHtml(noteSummary)}</strong></span>
+                <span>目前位置：P.${selectedPos.pageIdx + 1} 第 ${selectedPos.lineIdx + 1} 行 第 ${selectedPos.tokenIdx + 1} 字 ${lyricDisplay} ・ 簡譜：<strong class="text-slate-700">${escapeHtml(noteSummary)}</strong>${chordPart}</span>
             `;
         }
 
         // =========================================================================
-        // 全曲半音移調引擎 (-7 ~ +7 半音，自動換算倍高/倍低八度點並支援復原)
+        // 全曲半音移調引擎 (-7 ~ +7 半音，簡譜與和弦同步移調，支援復原)
         // =========================================================================
         const PITCH_TO_SEMITONE = { '1': 0, '2': 2, '3': 4, '4': 5, '5': 7, '6': 9, '7': 11 };
         const SEMITONE_MAP_SHARP = [
@@ -1173,6 +1622,33 @@
             { pitch: '7', accidental: '♭' },
             { pitch: '7', accidental: '' }
         ];
+
+        const CHORD_ROOT_TO_SEMITONE = {
+            'C': 0, 'C#': 1, 'C♯': 1, 'Db': 1, 'D♭': 1,
+            'D': 2, 'D#': 3, 'D♯': 3, 'Eb': 3, 'E♭': 3,
+            'E': 4, 'Fb': 4, 'F♭': 4, 'E#': 5, 'E♯': 5,
+            'F': 5, 'F#': 6, 'F♯': 6, 'Gb': 6, 'G♭': 6,
+            'G': 7, 'G#': 8, 'G♯': 8, 'Ab': 8, 'A♭': 8,
+            'A': 9, 'A#': 10, 'A♯': 10, 'Bb': 10, 'B♭': 10,
+            'B': 11, 'Cb': 11, 'C♭': 11, 'B#': 0, 'B♯': 0
+        };
+        const CHORD_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+        const CHORD_NAMES_FLAT  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+        function transposeChordRoot(rootStr, semitoneDelta, preferSharp) {
+            if (!(rootStr in CHORD_ROOT_TO_SEMITONE)) return rootStr;
+            const base = CHORD_ROOT_TO_SEMITONE[rootStr];
+            const idx = ((base + semitoneDelta) % 12 + 12) % 12;
+            return preferSharp ? CHORD_NAMES_SHARP[idx] : CHORD_NAMES_FLAT[idx];
+        }
+
+        function transposeChordString(chordStr, semitoneDelta, preferSharp) {
+            if (!chordStr || !chordStr.trim()) return chordStr;
+            // 支援一般和弦與分數和弦（例如 Dm7/A、D/F#、Bdim/F）
+            return chordStr.replace(/(^|\/)([A-G][#b♯♭]?)/g, (match, prefix, root) => {
+                return prefix + transposeChordRoot(root, semitoneDelta, preferSharp);
+            });
+        }
 
         function toggleTransposeAccidentalPref() {
             transposePreferSharp = !transposePreferSharp;
@@ -1216,19 +1692,20 @@
             const song = getActiveSong();
             if (!song) return;
 
-            let tunableNoteCount = 0;
+            let tunableCount = 0;
             song.pages.forEach(page => {
                 page.lines.forEach(line => {
                     line.forEach(tok => {
                         (tok.notes || []).forEach(n => {
-                            if (n.pitch in PITCH_TO_SEMITONE) tunableNoteCount++;
+                            if (n.pitch in PITCH_TO_SEMITONE) tunableCount++;
                         });
+                        if (tok.chord && tok.chord.trim()) tunableCount++;
                     });
                 });
             });
 
-            if (tunableNoteCount === 0) {
-                showToast('⚠️ 目前歌曲尚未標註簡譜音符（1~7），無需移調', 2200);
+            if (tunableCount === 0) {
+                showToast('⚠️ 目前歌曲尚未標註簡譜音符或和弦，無需移調', 2200);
                 return;
             }
 
@@ -1239,14 +1716,26 @@
                         if (Array.isArray(tok.notes) && tok.notes.length > 0) {
                             tok.notes = tok.notes.map(n => transposeSingleNote(n, semitoneDelta, transposePreferSharp));
                         }
+                        if (tok.chord && tok.chord.trim()) {
+                            tok.chord = transposeChordString(tok.chord, semitoneDelta, transposePreferSharp);
+                        }
                     });
                 });
             });
 
+            // 同步移調本曲的 W / E / R / T / Y / U 和弦快捷鍵資料庫
+            if (song.chordShortcuts && typeof song.chordShortcuts === 'object') {
+                CHORD_SHORTCUT_KEYS.forEach((k) => {
+                    if (song.chordShortcuts[k] && song.chordShortcuts[k].trim()) {
+                        song.chordShortcuts[k] = transposeChordString(song.chordShortcuts[k], semitoneDelta, transposePreferSharp);
+                    }
+                });
+            }
+
             renderAll();
             const signLabel = semitoneDelta > 0 ? `+${semitoneDelta}` : `${semitoneDelta}`;
             const prefLabel = transposePreferSharp ? '♯優先' : '♭優先';
-            showToast(`🎼 已將整首「${song.title}」移調 ${signLabel} 半音（${prefLabel}，可按「上一步」復原）`, 2600);
+            showToast(`🎼 已將整首「${song.title}」的簡譜與和弦移調 ${signLabel} 半音（${prefLabel}，可按「上一步」復原）`, 2600);
         }
 
         function setInputMode(mode) {
@@ -1483,7 +1972,6 @@
                         lineIdx = 0;
                         tokenIdx = 0;
                     } else {
-                        // 已達本頁最後一字，保持在原位
                         return;
                     }
                 } else if (tokenIdx < 0) {
@@ -1512,25 +2000,182 @@
         }
 
         // =========================================================================
-        // 6. 全域鍵盤快捷鍵綁定
+        // 6. 全域鍵盤快捷鍵綁定（支援按住 Ctrl 即時輸入和弦）
         // =========================================================================
+        function enterCtrlChordMode() {
+            if (ctrlChordMode) return;
+            const tok = getCurrentToken();
+            if (!tok) return;
+            ctrlChordMode = true;
+            ctrlChordBuffer = (tok.chord || '').trim();
+            ctrlChordDirty = false;
+            ctrlChordOriginPos = { ...selectedPos };
+            renderPagesWorkspace();
+            updateSelectionStatus();
+        }
+
+        function commitCtrlChordMode(shouldSave = true) {
+            if (!ctrlChordMode) return;
+            const wasDirty = ctrlChordDirty;
+            const finalChord = ctrlChordBuffer.trim();
+            const origin = ctrlChordOriginPos;
+
+            ctrlChordMode = false;
+            ctrlChordBuffer = '';
+            ctrlChordDirty = false;
+            ctrlChordOriginPos = null;
+
+            if (shouldSave && wasDirty && origin) {
+                const song = getActiveSong();
+                const page = song && song.pages[origin.pageIdx];
+                const line = page && page.lines[origin.lineIdx];
+                const tok = line && line[origin.tokenIdx];
+                if (tok && (tok.chord || '') !== finalChord) {
+                    pushUndoSnapshot();
+                    tok.chord = finalChord;
+                    if (finalChord && !showChords) {
+                        showChords = true;
+                        const cb = document.getElementById('showChordsCheckbox');
+                        if (cb) cb.checked = true;
+                    }
+                    renderAll();
+                    showToast(finalChord ? `🎸 已標註和弦「${finalChord}」` : '🧹 已清除此處和弦', 1500);
+                    return;
+                }
+            }
+
+            renderPagesWorkspace();
+            updateSelectionStatus();
+        }
+
+        function handleCtrlChordKeyInput(e) {
+            const k = e.key.toLowerCase();
+
+            // 尚未開始輸入和弦時，保留 Ctrl+Z / Ctrl+Y 復原與重做
+            if (!ctrlChordDirty) {
+                if (k === 'z' && !e.shiftKey) {
+                    e.preventDefault();
+                    commitCtrlChordMode(false);
+                    undoAction();
+                    return true;
+                }
+                if (k === 'y' || (k === 'z' && e.shiftKey)) {
+                    e.preventDefault();
+                    commitCtrlChordMode(false);
+                    redoAction();
+                    return true;
+                }
+            }
+
+            // 退格刪除最後一碼
+            if (e.key === 'Backspace') {
+                e.preventDefault();
+                ctrlChordDirty = true;
+                ctrlChordBuffer = ctrlChordBuffer.slice(0, -1);
+                renderPagesWorkspace();
+                updateSelectionStatus();
+                return true;
+            }
+
+            // Delete 一次清空和弦
+            if (e.key === 'Delete') {
+                e.preventDefault();
+                ctrlChordDirty = true;
+                ctrlChordBuffer = '';
+                renderPagesWorkspace();
+                updateSelectionStatus();
+                return true;
+            }
+
+            // Enter 立即確認
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                commitCtrlChordMode(true);
+                return true;
+            }
+
+            // 按住 Ctrl 時用左右鍵切換字元並自動套用前一個和弦
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                commitCtrlChordMode(true);
+                navigateSelection(e.key === 'ArrowRight' ? 1 : -1, false);
+                enterCtrlChordMode();
+                return true;
+            }
+
+            // 和弦常用字元直接輸入（自動攔截瀏覽器 Ctrl+A/F/D/S/G 等快捷鍵）
+            if (e.key.length === 1 && /^[a-gA-GmMjJsSuUiIdDoOnNgG0-9/#bB+\-()]$/.test(e.key)) {
+                e.preventDefault();
+                if (!ctrlChordDirty) {
+                    ctrlChordBuffer = '';
+                    ctrlChordDirty = true;
+                }
+                let ch = e.key;
+                // 首位字母或斜線 '/' 後的根音自動轉大寫（如 a->A、d/f#->D/F#）
+                if ((ctrlChordBuffer.length === 0 || ctrlChordBuffer.endsWith('/')) && /^[a-g]$/.test(ch)) {
+                    ch = ch.toUpperCase();
+                }
+                ctrlChordBuffer += ch;
+                renderPagesWorkspace();
+                updateSelectionStatus();
+                return true;
+            }
+
+            return false;
+        }
+
         function bindKeyboardShortcuts() {
+            window.addEventListener('keyup', (e) => {
+                if (e.key === 'Control' && ctrlChordMode) {
+                    commitCtrlChordMode(true);
+                }
+            });
+
+            window.addEventListener('blur', () => {
+                if (ctrlChordMode) {
+                    commitCtrlChordMode(true);
+                }
+            });
+
             window.addEventListener('keydown', (e) => {
                 const lyricsModalOpen = !document.getElementById('lyricsModal').classList.contains('hidden');
                 const confirmModalOpen = !document.getElementById('confirmModal').classList.contains('hidden');
                 const promptModalOpen = !document.getElementById('promptModal').classList.contains('hidden');
+                const chordModalOpen = !document.getElementById('chordModal').classList.contains('hidden');
+                const chordShortcutsModalOpen = !document.getElementById('chordShortcutsModal').classList.contains('hidden');
 
                 if (e.key === 'Escape') {
+                    if (ctrlChordMode) {
+                        commitCtrlChordMode(false);
+                        return;
+                    }
                     if (lyricsModalOpen) closeLyricsModal();
                     if (confirmModalOpen) closeConfirmModal();
                     if (promptModalOpen) closePromptModal();
+                    if (chordModalOpen) closeChordModal();
+                    if (chordShortcutsModalOpen) closeChordShortcutsModal();
                     return;
                 }
 
-                if (lyricsModalOpen || confirmModalOpen || promptModalOpen) return;
+                if (lyricsModalOpen || confirmModalOpen || promptModalOpen || chordModalOpen || chordShortcutsModalOpen) return;
 
                 const activeTag = document.activeElement ? document.activeElement.tagName : '';
                 if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+
+                // 按住 Ctrl 不放：立即進入和弦即時編輯模式
+                if (e.key === 'Control' && !e.altKey && !e.metaKey) {
+                    if (!e.repeat) {
+                        enterCtrlChordMode();
+                    }
+                    return;
+                }
+
+                // 處於按住 Ctrl 和弦編輯模式時，優先處理和弦輸入
+                if (ctrlChordMode && e.ctrlKey && !e.altKey && !e.metaKey) {
+                    if (handleCtrlChordKeyInput(e)) {
+                        return;
+                    }
+                }
 
                 // 上一步 / 下一步
                 if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -1559,6 +2204,20 @@
                 if (e.key === '+' || e.key === '=') {
                     e.preventDefault();
                     addExtraNoteSlot();
+                    return;
+                }
+
+                // 快速開啟和弦輸入視窗 (C / Enter)
+                if (e.key === 'c' || e.key === 'C' || e.key === 'Enter') {
+                    e.preventDefault();
+                    openChordModal();
+                    return;
+                }
+
+                // 本曲獨立和弦快捷鍵 (W / E / R / T / Y / U)
+                if (['w', 'e', 'r', 't', 'y', 'u'].includes(e.key.toLowerCase())) {
+                    e.preventDefault();
+                    applyChordShortcut(e.key.toUpperCase());
                     return;
                 }
 
@@ -1629,10 +2288,7 @@
 
         // =========================================================================
         // 匯出模式 1 (首要推薦)：PptxGenJS 原生可編輯 .pptx 匯出
-        // - 16:9 寬螢幕 (10" x 5.625")，每頁段落自動產生一張投影片
-        // - 每行歌詞為獨立無框線、無底色原生表格 (border: none, fill: none, margin: 0)
-        // - 四層緊湊結構 (高八度點、升降+數字、低八度點、歌詞 colspan)
-        // - 超寬或超多行自動等比例縮放，確保 100% 落在投影片範圍內
+        // - 和弦以獨立透明無框線文字方塊對齊於音符正上方，完全不撐寬下方簡譜表格
         // =========================================================================
         async function exportToPPTX(pageIdx = null) {
             if (typeof PptxGenJS === 'undefined') {
@@ -1666,36 +2322,66 @@
                     const lineCount = page.lines.length;
                     if (lineCount === 0) return;
 
-                    // 計算原始垂直總高度，若超過 5.0 吋則等比例微縮
-                    const baseRowH = [0.16, 0.28, 0.16, 0.44]; // 單行總高 = 1.04"（預留上下垂直雙點空間）
-                    const baseLineGap = 0.22;
-                    const singleLineTotalH = baseRowH.reduce((a, b) => a + b, 0);
-                    const rawTotalH = lineCount * singleLineTotalH + Math.max(0, lineCount - 1) * baseLineGap;
-                    const vScale = rawTotalH > MAX_CONTENT_H ? (MAX_CONTENT_H / rawTotalH) : 1.0;
+                    // 動態計算每行是否需要上方和弦高度
+                    const baseRowH = [0.16, 0.28, 0.16, 0.44]; // 單行簡譜+歌詞總高 = 1.04"
+                    const baseChordH = 0.24;
+                    const baseLineGap = 0.20;
+                    const singleLineTableH = baseRowH.reduce((a, b) => a + b, 0);
 
+                    const lineChordFlags = page.lines.map(line =>
+                        showChords && line.some(t => t.chord && t.chord.trim())
+                    );
+                    const rawTotalH = page.lines.reduce((sum, _, idx) => {
+                        return sum + singleLineTableH + (lineChordFlags[idx] ? baseChordH : 0) + (idx < lineCount - 1 ? baseLineGap : 0);
+                    }, 0);
+
+                    const vScale = rawTotalH > MAX_CONTENT_H ? (MAX_CONTENT_H / rawTotalH) : 1.0;
                     const scaledRowH = baseRowH.map(h => +(h * vScale).toFixed(3));
+                    const scaledChordH = +(baseChordH * vScale).toFixed(3);
                     const scaledLineGap = +(baseLineGap * vScale).toFixed(3);
-                    const scaledSingleLineH = scaledRowH.reduce((a, b) => a + b, 0);
-                    const finalTotalH = lineCount * scaledSingleLineH + Math.max(0, lineCount - 1) * scaledLineGap;
+                    const scaledSingleLineTableH = scaledRowH.reduce((a, b) => a + b, 0);
+
+                    const finalTotalH = page.lines.reduce((sum, _, idx) => {
+                        return sum + scaledSingleLineTableH + (lineChordFlags[idx] ? scaledChordH : 0) + (idx < lineCount - 1 ? scaledLineGap : 0);
+                    }, 0);
 
                     let cursorY = Math.max(0.28, (SLIDE_H - finalTotalH) / 2);
 
-                    page.lines.forEach((line) => {
-                        // 1. 計算每個欄位寬度 (colW)
+                    page.lines.forEach((line, lIdx) => {
+                        const hasChordOnLine = lineChordFlags[lIdx];
+
+                        // 1. 計算每個欄位寬度與各 Token 的起始 X 偏移（兼顧中文單字與英文單字/音節寬度）
                         const colWidths = [];
+                        const tokenStartOffsets = [];
+                        let accW = 0;
+
+                        const estimateLyricWidthInches = (lyricStr) => {
+                            const str = String(lyricStr || '');
+                            if (str.length <= 1) {
+                                return HALFWIDTH_PUNCT_REGEX.test(str) ? 0.22 : 0.42;
+                            }
+                            let est = 0.12;
+                            for (const ch of Array.from(str)) {
+                                est += ch.charCodeAt(0) > 255 ? 0.36 : 0.19;
+                            }
+                            return Math.max(0.42, est);
+                        };
+
                         line.forEach((tok) => {
+                            tokenStartOffsets.push(accW);
                             if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) {
                                 colWidths.push(0.24);
+                                accW += 0.24;
                             } else {
                                 const nLen = tok.notes ? tok.notes.length : 0;
-                                if (nLen <= 1) {
-                                    colWidths.push(0.42);
-                                } else if (nLen === 2) {
-                                    colWidths.push(0.26, 0.26);
-                                } else if (nLen === 3) {
-                                    colWidths.push(0.22, 0.22, 0.22);
-                                } else {
-                                    for (let k = 0; k < nLen; k++) colWidths.push(0.20);
+                                const span = Math.max(1, nLen);
+                                const baseNoteW = nLen <= 1 ? 0.42 : (nLen === 2 ? 0.52 : (nLen === 3 ? 0.66 : nLen * 0.20));
+                                const lyricMinW = estimateLyricWidthInches(tok.lyric);
+                                const totalTokW = nLen === 0 ? lyricMinW : Math.max(baseNoteW, lyricMinW);
+                                const subW = +(totalTokW / span).toFixed(3);
+                                for (let k = 0; k < span; k++) {
+                                    colWidths.push(subW);
+                                    accW += subW;
                                 }
                             }
                         });
@@ -1705,12 +2391,40 @@
                         const finalScale = Math.min(vScale, hScale);
                         const finalColW = colWidths.map(w => +(w * hScale).toFixed(3));
                         const finalLineW = finalColW.reduce((a, b) => a + b, 0);
+                        const tableX = Math.max(0.4, (SLIDE_W - finalLineW) / 2);
 
                         // 依縮放比例計算字級
+                        const chordFontSize = Math.max(10, Math.round(14 * finalScale));
                         const dotFontSize = Math.max(7, Math.round(9 * finalScale));
                         const noteFontSizeSingle = Math.max(12, Math.round(18 * finalScale));
                         const noteFontSizeMulti = Math.max(10, Math.round(15 * finalScale));
                         const lyricFontSize = Math.max(14, Math.round(24 * finalScale));
+
+                        // 若本行有和弦：於表格正上方放置獨立透明文字方塊（左對齊向右延伸，0 撐寬）
+                        if (hasChordOnLine) {
+                            line.forEach((tok, tIdx) => {
+                                const chordText = (tok.chord || '').trim();
+                                if (!chordText) return;
+                                const chordX = +(tableX + tokenStartOffsets[tIdx] * hScale).toFixed(3);
+                                const boxW = Math.max(0.65, +(chordText.length * 0.16 * finalScale + 0.25).toFixed(3));
+                                slide.addText(chordText, {
+                                    x: chordX,
+                                    y: +(cursorY).toFixed(3),
+                                    w: Math.min(boxW, SLIDE_W - chordX - 0.1),
+                                    h: scaledChordH,
+                                    fontFace: FONT_NUM,
+                                    fontSize: chordFontSize,
+                                    bold: true,
+                                    color: '1E3A8A',
+                                    align: 'left',
+                                    valign: 'bottom',
+                                    margin: 0,
+                                    fill: { type: 'none' },
+                                    line: { type: 'none' }
+                                });
+                            });
+                            cursorY += scaledChordH;
+                        }
 
                         const noStyle = {
                             border: { type: 'none' },
@@ -1743,7 +2457,6 @@
                                 rowLowDots.push({ text: '', options: { ...noStyle } });
                             } else {
                                 notes.forEach((n) => {
-                                    // Row 1: 高八度點（倍高音採上下垂直雙點排列）
                                     const topDotText = n.octave >= 2 ? '•\n•' : (n.octave >= 1 ? '•' : '');
                                     rowHighDots.push({
                                         text: topDotText,
@@ -1759,7 +2472,6 @@
                                         }
                                     });
 
-                                    // Row 2: 升降記號 (上標) + 簡譜數字
                                     const noteRuns = [];
                                     if (n.accidental) {
                                         noteRuns.push({
@@ -1791,7 +2503,7 @@
                                             valign: 'middle'
                                         }
                                     });
-                                    // Row 3: 低八度點（倍低音採上下垂直雙點排列）
+
                                     const botDotText = n.octave <= -2 ? '•\n•' : (n.octave <= -1 ? '•' : '');
                                     rowLowDots.push({
                                         text: botDotText,
@@ -1809,7 +2521,6 @@
                                 });
                             }
 
-                            // Row 4: 歌詞單字 (多音時使用 colspan 精準置中於上方所有音符正下方)
                             const lyricOpts = {
                                 ...noStyle,
                                 fontFace: FONT_ZH,
@@ -1826,8 +2537,6 @@
                             });
                         });
 
-                        const tableX = Math.max(0.4, (SLIDE_W - finalLineW) / 2);
-
                         slide.addTable([rowHighDots, rowNotes, rowLowDots, rowLyrics], {
                             x: tableX,
                             y: cursorY,
@@ -1839,7 +2548,7 @@
                             margin: 0
                         });
 
-                        cursorY += scaledSingleLineH + scaledLineGap;
+                        cursorY += scaledSingleLineTableH + scaledLineGap;
                     });
                 });
 
@@ -1854,13 +2563,9 @@
         }
 
         // =========================================================================
-        // 匯出模式 2：嚴格單一矩形 <table> 剪貼簿複製 (修復 PPT 多表格被壓扁問題)
-        // - 整頁內容嚴格合併為「唯一一個 <table>」，避免 PowerPoint 降級為純文字
-        // - 計算全頁最大欄數 maxCols，較短行自動於右側補齊空儲存格
-        // - 每個儲存格明確宣告 border:none; background-color:transparent; padding:0;
+        // 匯出模式 2：嚴格單一矩形 <table> 剪貼簿複製 (和弦列自動 colspan 借位不撐寬)
         // =========================================================================
         function buildSingleTableHTMLForOffice(page) {
-            // 計算每一行展開後的子欄數
             function getLineSubColCount(line) {
                 let count = 0;
                 line.forEach(tok => {
@@ -1884,6 +2589,44 @@
             page.lines.forEach((line, lIdx) => {
                 const lineCols = getLineSubColCount(line);
                 const padCols = maxCols - lineCols;
+                const hasChordOnLine = showChords && line.some(t => t.chord && t.chord.trim());
+
+                // 若本行有和弦：建立左對齊和弦列，並用 colspan 向右借用空白儲存格，避免撐寬單一歌詞欄
+                if (hasChordOnLine) {
+                    const chordAtSubCol = new Array(maxCols).fill('');
+                    let colCursor = 0;
+                    line.forEach(tok => {
+                        const span = (tok.isSpace && (!tok.notes || tok.notes.length === 0))
+                            ? 1
+                            : Math.max(1, tok.notes ? tok.notes.length : 0);
+                        const c = (tok.chord || '').trim();
+                        if (c && colCursor < maxCols) {
+                            chordAtSubCol[colCursor] = c;
+                        }
+                        colCursor += span;
+                    });
+
+                    let rChord = '';
+                    let cIdx = 0;
+                    while (cIdx < maxCols) {
+                        const cText = chordAtSubCol[cIdx];
+                        if (!cText) {
+                            rChord += `<td style="${tdBase} height:15pt; line-height:15pt;"></td>`;
+                            cIdx += 1;
+                        } else {
+                            // 估計和弦需要借用的右側空欄數（最多不超過下一個和弦）
+                            const desiredSpan = Math.max(1, Math.ceil(cText.length / 2.2));
+                            let span = 1;
+                            while (span < desiredSpan && (cIdx + span) < maxCols && !chordAtSubCol[cIdx + span]) {
+                                span++;
+                            }
+                            const colspanAttr = span > 1 ? ` colspan="${span}"` : '';
+                            rChord += `<td${colspanAttr} style="${tdBase} text-align:left; height:15pt; line-height:15pt; vertical-align:bottom; font-family:Arial,sans-serif; font-size:11pt; font-weight:bold; color:#1e3a8a; white-space:nowrap;">${escapeHtml(cText)}</td>`;
+                            cIdx += span;
+                        }
+                    }
+                    rowsHtml += `<tr style="border:none; background-color:transparent;">${rChord}</tr>`;
+                }
 
                 let rHigh = '';
                 let rNote = '';
@@ -1903,7 +2646,16 @@
                     const notes = tok.notes || [];
                     const span = Math.max(1, notes.length);
                     const isMulti = notes.length > 1;
-                    const colWidthPt = isMulti ? 15 : 24;
+                    let colWidthPt = isMulti ? 15 : 24;
+                    if (tok.lyric && tok.lyric.length > 1) {
+                        let estPt = 6;
+                        for (const ch of Array.from(tok.lyric)) {
+                            estPt += ch.charCodeAt(0) > 255 ? 19 : 10.5;
+                        }
+                        colWidthPt = Math.max(colWidthPt, Math.ceil(estPt / span));
+                    } else if (notes.length === 0 && HALFWIDTH_PUNCT_REGEX.test(tok.lyric || '')) {
+                        colWidthPt = 10;
+                    }
 
                     if (notes.length === 0) {
                         rHigh += `<td style="${tdBase} width:${colWidthPt}pt; height:11pt; line-height:11pt; font-size:8pt;"></td>`;
@@ -1930,7 +2682,6 @@
                     rLyric += `<td${colspanAttr} style="${tdBase} height:24pt; line-height:24pt; vertical-align:top; font-family:'Microsoft JhengHei','Noto Sans TC',sans-serif; font-size:18pt; color:#000000; white-space:nowrap;">${escapeHtml(tok.lyric)}</td>`;
                 });
 
-                // 右側補齊空儲存格以維持嚴格矩形結構
                 if (padCols > 0) {
                     const padTd = `<td colspan="${padCols}" style="${tdBase}"></td>`;
                     rHigh += padTd;
@@ -1944,7 +2695,6 @@
                 rowsHtml += `<tr style="border:none; background-color:transparent;">${rLow}</tr>`;
                 rowsHtml += `<tr style="border:none; background-color:transparent;">${rLyric}</tr>`;
 
-                // 行與行之間的空白間距列
                 if (lIdx < page.lines.length - 1) {
                     rowsHtml += `<tr style="border:none; background-color:transparent;"><td colspan="${maxCols}" style="height:14pt; line-height:14pt; border:none; background-color:transparent; padding:0; margin:0;">&nbsp;</td></tr>`;
                 }
@@ -2015,39 +2765,61 @@
         }
 
         // =========================================================================
-        // 匯出模式 3：3x DPR 高解析度 Canvas 透明背景 PNG 複製與下載
+        // 匯出模式 3：3x DPR 高解析度 Canvas 透明背景 PNG 複製與下載（含左對齊懸浮和弦）
         // =========================================================================
         function renderPageToHighDPICanvas(page) {
             const canvas = document.getElementById('exportCanvas');
             const ctx = canvas.getContext('2d');
-            const dpr = 3; // 3x 超高解析度，貼進 PPT 放大依然銳利
+            const dpr = 3;
 
-            const sliderVal = parseInt(document.getElementById('fontSizeSlider').value, 10) || 18;
+            const sliderVal = parseInt(document.getElementById('fontSizeSlider').value, 10) || 20;
             const baseFontSize = Math.max(22, Math.round(sliderVal * 1.25));
+            const chordFontSize = Math.round(baseFontSize * 0.72);
             const paddingX = 44;
             const paddingY = 38;
-            const lineHeight = baseFontSize * 2.8;
+            const baseLineHeight = baseFontSize * 2.85;
+            const chordExtraH = baseFontSize * 0.95;
             const spaceW = baseFontSize * 0.65;
 
-            ctx.font = `400 ${baseFontSize}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
-
-            // 測量每一行寬度
             function getTokenCellWidth(tok) {
+                ctx.font = `400 ${baseFontSize}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
                 if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) return spaceW;
                 const lyricW = ctx.measureText(tok.lyric).width;
                 const nLen = tok.notes ? tok.notes.length : 0;
+                if (nLen === 0 && HALFWIDTH_PUNCT_REGEX.test(tok.lyric || '')) {
+                    return Math.max(lyricW + 4, baseFontSize * 0.55);
+                }
                 const minByNotes = nLen > 1 ? nLen * (baseFontSize * 0.62) : baseFontSize * 1.25;
-                return Math.max(lyricW + 6, minByNotes);
+                const lyricPad = (tok.lyric && tok.lyric.length > 1) ? 10 : 6;
+                return Math.max(lyricW + lyricPad, minByNotes);
             }
 
             let maxLineWidth = 240;
+            const lineChordFlags = [];
+            let totalContentH = 0;
+
             page.lines.forEach(line => {
-                const w = line.reduce((acc, tok) => acc + getTokenCellWidth(tok), 0);
-                maxLineWidth = Math.max(maxLineWidth, w);
+                const hasChord = showChords && line.some(t => t.chord && t.chord.trim());
+                lineChordFlags.push(hasChord);
+                totalContentH += baseLineHeight + (hasChord ? chordExtraH : 0);
+
+                let cursor = 0;
+                let maxExtent = 0;
+                line.forEach(tok => {
+                    const cw = getTokenCellWidth(tok);
+                    if (hasChord && tok.chord && tok.chord.trim()) {
+                        ctx.font = `700 ${chordFontSize}px "Inter", Arial, sans-serif`;
+                        const chordW = ctx.measureText(tok.chord.trim()).width;
+                        maxExtent = Math.max(maxExtent, cursor + chordW + 6);
+                    }
+                    cursor += cw;
+                    maxExtent = Math.max(maxExtent, cursor);
+                });
+                maxLineWidth = Math.max(maxLineWidth, maxExtent);
             });
 
             const totalW = paddingX * 2 + maxLineWidth;
-            const totalH = paddingY * 2 + page.lines.length * lineHeight;
+            const totalH = paddingY * 2 + totalContentH;
 
             canvas.width = Math.ceil(totalW * dpr);
             canvas.height = Math.ceil(totalH * dpr);
@@ -2060,29 +2832,42 @@
                 ctx.fillRect(0, 0, totalW, totalH);
             }
 
-            ctx.fillStyle = '#000000';
             ctx.textBaseline = 'alphabetic';
+            let lineTopY = paddingY;
 
             page.lines.forEach((line, lIdx) => {
+                const hasChord = lineChordFlags[lIdx];
+                const thisLineH = baseLineHeight + (hasChord ? chordExtraH : 0);
                 let cursorX = paddingX;
-                const lyricY = paddingY + (lIdx + 1) * lineHeight - baseFontSize * 0.35;
+                const lyricY = lineTopY + thisLineH - baseFontSize * 0.35;
                 const noteY = lyricY - baseFontSize * 1.12;
+                const chordY = noteY - baseFontSize * 1.18;
 
                 line.forEach(tok => {
                     const cellW = getTokenCellWidth(tok);
+
+                    // 繪製左對齊懸浮和弦（0 撐寬）
+                    if (hasChord && tok.chord && tok.chord.trim()) {
+                        ctx.fillStyle = '#1e3a8a';
+                        ctx.font = `700 ${chordFontSize}px "Inter", Arial, sans-serif`;
+                        ctx.textAlign = 'left';
+                        ctx.fillText(tok.chord.trim(), cursorX + 2, chordY);
+                    }
+
                     if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) {
                         cursorX += cellW;
                         return;
                     }
 
                     const centerX = cursorX + cellW / 2;
+                    ctx.fillStyle = '#000000';
 
                     // 繪製下方歌詞
                     ctx.font = `400 ${baseFontSize}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
                     ctx.textAlign = 'center';
                     ctx.fillText(tok.lyric, centerX, lyricY);
 
-                    // 繪製上方簡譜音符 (每個音符皆獨立對齊自己的八度點與升降記號)
+                    // 繪製上方簡譜音符
                     const notes = tok.notes || [];
                     const nLen = notes.length;
                     if (nLen > 0) {
@@ -2094,12 +2879,10 @@
                             const slotCenterX = cursorX + subSlotW * (nIdx + 0.5);
                             const digitX = slotCenterX + (note.accidental ? noteSize * 0.14 : 0);
 
-                            // 簡譜數字
                             ctx.font = `700 ${noteSize}px "Inter", Arial, sans-serif`;
                             ctx.textAlign = 'center';
                             ctx.fillText(note.pitch, digitX, noteY);
 
-                            // 左上角升降還原記號
                             if (note.accidental) {
                                 const accSize = noteSize * 0.62;
                                 ctx.font = `700 ${accSize}px "Inter", Arial, sans-serif`;
@@ -2108,7 +2891,6 @@
 
                             const dotRadius = Math.max(1.8, noteSize * 0.1);
 
-                            // 高八度點 (正上方緊貼)
                             if (note.octave >= 1) {
                                 ctx.beginPath();
                                 ctx.arc(digitX, noteY - noteSize * 0.84, dotRadius, 0, Math.PI * 2);
@@ -2120,7 +2902,6 @@
                                 }
                             }
 
-                            // 低八度點 (正下方緊貼)
                             if (note.octave <= -1) {
                                 ctx.beginPath();
                                 ctx.arc(digitX, noteY + noteSize * 0.22, dotRadius, 0, Math.PI * 2);
@@ -2136,6 +2917,8 @@
 
                     cursorX += cellW;
                 });
+
+                lineTopY += thisLineH;
             });
 
             return canvas;
@@ -2176,7 +2959,7 @@
         }
 
         // =========================================================================
-        // 5. JSON 備份匯出與匯入、自訂 Modal 與 Toast 工具
+        // 7. JSON 備份匯出與匯入、自訂 Modal 與 Toast 工具
         // =========================================================================
         function exportAllSongsJSON() {
             const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' });
