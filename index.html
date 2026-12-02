@@ -66,6 +66,16 @@
             min-width: calc(var(--lyric-size) * 0.72);
         }
 
+        .lyric-cell.en-space-cell {
+            min-width: calc(var(--lyric-size) * 0.28);
+            padding: 0;
+        }
+
+        .lyric-cell.en-word-cell {
+            min-width: calc(var(--lyric-size) * 0.95);
+            padding: 0 2px;
+        }
+
         .lyric-cell.punct-cell {
             min-width: calc(var(--lyric-size) * 0.55);
         }
@@ -524,6 +534,14 @@
             </div>
             <div class="flex items-center justify-between pt-1">
                 <button type="button" onclick="saveChordModal('')" class="px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg transition">清除和弦</button>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closeChordModal()" class="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition">取消</button>
+                    <button type="button" onclick="saveChordModal()" class="px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-2xs transition">儲存和弦</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================== 6.7 本曲獨立和弦快捷鍵設定 Modal (W / E / R / T / Y / U) ==================== -->
     <div id="chordShortcutsModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
         <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden p-4 space-y-3">
@@ -622,10 +640,31 @@
 
         const PUNCTUATION_REGEX = /^[，。、！？；：「」『』（）(),.!?;:~—…"'“”‘’]+$/;
         const HALFWIDTH_PUNCT_REGEX = /^[,.'!?;:()~"]+$/;
+        const LATIN_WORD_REGEX = /[A-Za-zÀ-ÖØ-öø-ÿ0-9]/;
+
+        /**
+         * 判斷是否為英文單字／音節 Token（用於縮減短英文字詞左右留白）
+         */
+        function isEnglishWordToken(tok) {
+            return Boolean(tok && !tok.isSpace && LATIN_WORD_REGEX.test(tok.lyric || ''));
+        }
+
+        /**
+         * 判斷是否為英文單字間的空白間隔（取原本寬度的一半左右，不影響中文句間空白）
+         */
+        function isEnglishSpace(line, tIdx) {
+            const tok = line[tIdx];
+            if (!tok || !tok.isSpace || (tok.notes && tok.notes.length > 0)) return false;
+            const prev = line[tIdx - 1];
+            const next = line[tIdx + 1];
+            const prevIsLatin = prev && !prev.isSpace && (LATIN_WORD_REGEX.test(prev.lyric || '') || HALFWIDTH_PUNCT_REGEX.test(prev.lyric || ''));
+            const nextIsLatin = next && !next.isSpace && LATIN_WORD_REGEX.test(next.lyric || '');
+            return Boolean(prevIsLatin && nextIsLatin);
+        }
 
         /**
          * 輔助函式：將精簡譜面定義陣列轉為標準 Token 物件列
-         * 格式：[歌詞字元, [[音高, 八度, 升降記號], ...], 可選和弦]
+         * 格式：[歌詞字元, [[音高, 八度, 升降記號], ...], 和弦(選填)]
          */
         function buildTokensFromCompactSpec(specList) {
             return specList.map(([char, noteSpecs, chord = '']) => {
@@ -1002,10 +1041,13 @@
                         const notes = tok.notes || [];
                         const chordText = (tok.chord || '').trim();
                         const isPureSpace = tok.isSpace && notes.length === 0;
+                        const isEnSpace = isPureSpace && isEnglishSpace(line, tIdx);
+                        const isEnWord = !isPureSpace && isEnglishWordToken(tok);
                         const isHalfPunct = !isPureSpace && notes.length === 0 && HALFWIDTH_PUNCT_REGEX.test(tok.lyric);
                         const cellClasses = [
                             'lyric-cell',
-                            isPureSpace ? 'space-cell' : '',
+                            isEnSpace ? 'en-space-cell' : (isPureSpace ? 'space-cell' : ''),
+                            isEnWord ? 'en-word-cell' : '',
                             isHalfPunct ? 'punct-cell' : '',
                             isCellActive ? 'active' : ''
                         ].filter(Boolean).join(' ');
@@ -2358,24 +2400,26 @@
                         const estimateLyricWidthInches = (lyricStr) => {
                             const str = String(lyricStr || '');
                             if (str.length <= 1) {
-                                return HALFWIDTH_PUNCT_REGEX.test(str) ? 0.22 : 0.42;
+                                return HALFWIDTH_PUNCT_REGEX.test(str) ? 0.20 : 0.42;
                             }
-                            let est = 0.12;
+                            let est = 0.08;
                             for (const ch of Array.from(str)) {
-                                est += ch.charCodeAt(0) > 255 ? 0.36 : 0.19;
+                                est += ch.charCodeAt(0) > 255 ? 0.36 : 0.16;
                             }
-                            return Math.max(0.42, est);
+                            return Math.max(0.32, est);
                         };
 
-                        line.forEach((tok) => {
+                        line.forEach((tok, tIdx) => {
                             tokenStartOffsets.push(accW);
                             if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) {
-                                colWidths.push(0.24);
-                                accW += 0.24;
+                                const spW = isEnglishSpace(line, tIdx) ? 0.11 : 0.24;
+                                colWidths.push(spW);
+                                accW += spW;
                             } else {
                                 const nLen = tok.notes ? tok.notes.length : 0;
                                 const span = Math.max(1, nLen);
-                                const baseNoteW = nLen <= 1 ? 0.42 : (nLen === 2 ? 0.52 : (nLen === 3 ? 0.66 : nLen * 0.20));
+                                const isEn = isEnglishWordToken(tok);
+                                const baseNoteW = nLen <= 1 ? (isEn ? 0.32 : 0.42) : (nLen === 2 ? 0.52 : (nLen === 3 ? 0.66 : nLen * 0.20));
                                 const lyricMinW = estimateLyricWidthInches(tok.lyric);
                                 const totalTokW = nLen === 0 ? lyricMinW : Math.max(baseNoteW, lyricMinW);
                                 const subW = +(totalTokW / span).toFixed(3);
@@ -2406,11 +2450,11 @@
                                 const chordText = (tok.chord || '').trim();
                                 if (!chordText) return;
                                 const chordX = +(tableX + tokenStartOffsets[tIdx] * hScale).toFixed(3);
-                                const boxW = Math.max(0.65, +(chordText.length * 0.16 * finalScale + 0.25).toFixed(3));
+                                const chordBoxW = Math.min(SLIDE_W - chordX - 0.1, Math.max(0.8, chordText.length * 0.14 * finalScale + 0.25));
                                 slide.addText(chordText, {
                                     x: chordX,
-                                    y: +(cursorY).toFixed(3),
-                                    w: Math.min(boxW, SLIDE_W - chordX - 0.1),
+                                    y: cursorY,
+                                    w: +chordBoxW.toFixed(3),
                                     h: scaledChordH,
                                     fontFace: FONT_NUM,
                                     fontSize: chordFontSize,
@@ -2423,7 +2467,6 @@
                                     line: { type: 'none' }
                                 });
                             });
-                            cursorY += scaledChordH;
                         }
 
                         const noStyle = {
@@ -2537,9 +2580,11 @@
                             });
                         });
 
+                        const tableY = hasChordOnLine ? +(cursorY + scaledChordH).toFixed(3) : cursorY;
+
                         slide.addTable([rowHighDots, rowNotes, rowLowDots, rowLyrics], {
                             x: tableX,
-                            y: cursorY,
+                            y: tableY,
                             w: finalLineW,
                             colW: finalColW,
                             rowH: scaledRowH,
@@ -2548,7 +2593,7 @@
                             margin: 0
                         });
 
-                        cursorY += scaledSingleLineTableH + scaledLineGap;
+                        cursorY += (hasChordOnLine ? scaledChordH : 0) + scaledSingleLineTableH + scaledLineGap;
                     });
                 });
 
@@ -2563,7 +2608,7 @@
         }
 
         // =========================================================================
-        // 匯出模式 2：嚴格單一矩形 <table> 剪貼簿複製 (和弦列自動 colspan 借位不撐寬)
+        // 匯出模式 2：嚴格單一矩形 <table> 剪貼簿複製（含和弦列跨欄借位不撐寬）
         // =========================================================================
         function buildSingleTableHTMLForOffice(page) {
             function getLineSubColCount(line) {
@@ -2587,42 +2632,40 @@
             let rowsHtml = '';
 
             page.lines.forEach((line, lIdx) => {
+                const hasChordOnLine = showChords && line.some(t => t.chord && t.chord.trim());
                 const lineCols = getLineSubColCount(line);
                 const padCols = maxCols - lineCols;
-                const hasChordOnLine = showChords && line.some(t => t.chord && t.chord.trim());
 
-                // 若本行有和弦：建立左對齊和弦列，並用 colspan 向右借用空白儲存格，避免撐寬單一歌詞欄
+                // 若本行有和弦，產生上方和弦列並透過 colspan 向右側空白儲存格借位，避免撐寬下方歌詞
                 if (hasChordOnLine) {
-                    const chordAtSubCol = new Array(maxCols).fill('');
-                    let colCursor = 0;
+                    const subColChords = new Array(maxCols).fill('');
+                    let colPtr = 0;
                     line.forEach(tok => {
-                        const span = (tok.isSpace && (!tok.notes || tok.notes.length === 0))
-                            ? 1
-                            : Math.max(1, tok.notes ? tok.notes.length : 0);
-                        const c = (tok.chord || '').trim();
-                        if (c && colCursor < maxCols) {
-                            chordAtSubCol[colCursor] = c;
+                        if (tok.chord && tok.chord.trim() && colPtr < maxCols) {
+                            subColChords[colPtr] = tok.chord.trim();
                         }
-                        colCursor += span;
+                        if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) {
+                            colPtr += 1;
+                        } else {
+                            colPtr += Math.max(1, tok.notes ? tok.notes.length : 0);
+                        }
                     });
 
                     let rChord = '';
-                    let cIdx = 0;
-                    while (cIdx < maxCols) {
-                        const cText = chordAtSubCol[cIdx];
-                        if (!cText) {
-                            rChord += `<td style="${tdBase} height:15pt; line-height:15pt;"></td>`;
-                            cIdx += 1;
-                        } else {
-                            // 估計和弦需要借用的右側空欄數（最多不超過下一個和弦）
-                            const desiredSpan = Math.max(1, Math.ceil(cText.length / 2.2));
+                    let c = 0;
+                    while (c < maxCols) {
+                        if (subColChords[c]) {
+                            const needed = Math.max(1, Math.ceil(subColChords[c].length / 2.2));
                             let span = 1;
-                            while (span < desiredSpan && (cIdx + span) < maxCols && !chordAtSubCol[cIdx + span]) {
+                            while (span < needed && (c + span) < maxCols && !subColChords[c + span]) {
                                 span++;
                             }
-                            const colspanAttr = span > 1 ? ` colspan="${span}"` : '';
-                            rChord += `<td${colspanAttr} style="${tdBase} text-align:left; height:15pt; line-height:15pt; vertical-align:bottom; font-family:Arial,sans-serif; font-size:11pt; font-weight:bold; color:#1e3a8a; white-space:nowrap;">${escapeHtml(cText)}</td>`;
-                            cIdx += span;
+                            const spanAttr = span > 1 ? ` colspan="${span}"` : '';
+                            rChord += `<td${spanAttr} style="${tdBase} text-align:left; height:14pt; line-height:14pt; vertical-align:bottom; font-family:Arial,sans-serif; font-size:10.5pt; font-weight:bold; color:#1e3a8a; white-space:nowrap;">${escapeHtml(subColChords[c])}</td>`;
+                            c += span;
+                        } else {
+                            rChord += `<td style="${tdBase} height:14pt; line-height:14pt;"></td>`;
+                            c += 1;
                         }
                     }
                     rowsHtml += `<tr style="border:none; background-color:transparent;">${rChord}</tr>`;
@@ -2633,9 +2676,10 @@
                 let rLow = '';
                 let rLyric = '';
 
-                line.forEach(tok => {
+                line.forEach((tok, tIdx) => {
                     if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) {
-                        const spStyle = `${tdBase} width:14pt;`;
+                        const spWidthPt = isEnglishSpace(line, tIdx) ? 6 : 14;
+                        const spStyle = `${tdBase} width:${spWidthPt}pt;`;
                         rHigh += `<td style="${spStyle} height:11pt; line-height:11pt; font-size:8pt;">&nbsp;</td>`;
                         rNote += `<td style="${spStyle} height:18pt; line-height:18pt; font-size:14pt;">&nbsp;</td>`;
                         rLow += `<td style="${spStyle} height:11pt; line-height:11pt; font-size:8pt;">&nbsp;</td>`;
@@ -2646,11 +2690,12 @@
                     const notes = tok.notes || [];
                     const span = Math.max(1, notes.length);
                     const isMulti = notes.length > 1;
-                    let colWidthPt = isMulti ? 15 : 24;
+                    const isEn = isEnglishWordToken(tok);
+                    let colWidthPt = isMulti ? 15 : (isEn ? 18 : 24);
                     if (tok.lyric && tok.lyric.length > 1) {
-                        let estPt = 6;
+                        let estPt = 4;
                         for (const ch of Array.from(tok.lyric)) {
-                            estPt += ch.charCodeAt(0) > 255 ? 19 : 10.5;
+                            estPt += ch.charCodeAt(0) > 255 ? 19 : 9.5;
                         }
                         colWidthPt = Math.max(colWidthPt, Math.ceil(estPt / span));
                     } else if (notes.length === 0 && HALFWIDTH_PUNCT_REGEX.test(tok.lyric || '')) {
@@ -2780,17 +2825,22 @@
             const baseLineHeight = baseFontSize * 2.85;
             const chordExtraH = baseFontSize * 0.95;
             const spaceW = baseFontSize * 0.65;
+            const enSpaceW = baseFontSize * 0.28;
 
-            function getTokenCellWidth(tok) {
+            function getTokenCellWidth(line, tIdx) {
+                const tok = line[tIdx];
                 ctx.font = `400 ${baseFontSize}px "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
-                if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) return spaceW;
+                if (tok.isSpace && (!tok.notes || tok.notes.length === 0)) {
+                    return isEnglishSpace(line, tIdx) ? enSpaceW : spaceW;
+                }
                 const lyricW = ctx.measureText(tok.lyric).width;
                 const nLen = tok.notes ? tok.notes.length : 0;
                 if (nLen === 0 && HALFWIDTH_PUNCT_REGEX.test(tok.lyric || '')) {
                     return Math.max(lyricW + 4, baseFontSize * 0.55);
                 }
-                const minByNotes = nLen > 1 ? nLen * (baseFontSize * 0.62) : baseFontSize * 1.25;
-                const lyricPad = (tok.lyric && tok.lyric.length > 1) ? 10 : 6;
+                const isEn = isEnglishWordToken(tok);
+                const minByNotes = nLen > 1 ? nLen * (baseFontSize * 0.62) : baseFontSize * (isEn ? 0.95 : 1.25);
+                const lyricPad = isEn ? 4 : 6;
                 return Math.max(lyricW + lyricPad, minByNotes);
             }
 
@@ -2805,8 +2855,8 @@
 
                 let cursor = 0;
                 let maxExtent = 0;
-                line.forEach(tok => {
-                    const cw = getTokenCellWidth(tok);
+                line.forEach((tok, tIdx) => {
+                    const cw = getTokenCellWidth(line, tIdx);
                     if (hasChord && tok.chord && tok.chord.trim()) {
                         ctx.font = `700 ${chordFontSize}px "Inter", Arial, sans-serif`;
                         const chordW = ctx.measureText(tok.chord.trim()).width;
@@ -2843,8 +2893,8 @@
                 const noteY = lyricY - baseFontSize * 1.12;
                 const chordY = noteY - baseFontSize * 1.18;
 
-                line.forEach(tok => {
-                    const cellW = getTokenCellWidth(tok);
+                line.forEach((tok, tIdx) => {
+                    const cellW = getTokenCellWidth(line, tIdx);
 
                     // 繪製左對齊懸浮和弦（0 撐寬）
                     if (hasChord && tok.chord && tok.chord.trim()) {
